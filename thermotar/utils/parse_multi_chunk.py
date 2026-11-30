@@ -125,7 +125,7 @@ class LMPChunksParser:
         values = {}
         with pd.read_csv(
             self.fname,
-            sep="\s+",
+            sep=r"\s+",
             chunksize=chunk_size,
             skiprows=skiprows,
             names=self.column_names,
@@ -181,7 +181,7 @@ class LMPChunksParser:
                 skiprows=line_no + 1,
                 nrows=int(info[1]),
                 names=self.column_names,
-                sep="\s+",
+                sep=r"\s+",
                 engine="c",
             )
 
