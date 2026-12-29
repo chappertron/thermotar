@@ -49,7 +49,11 @@ class LMPChunksParser:
         next_info_row = start_index
         # self.info_rows_dicts = OrderedDict()
         with open(self.fname) as stream:
-            for i, line in enumerate(stream.readlines()):  # Lazily read
+            lines = stream.readlines()
+            # Only trim the end so row numbers still match the file on the second pass.
+            while lines and not lines[-1].strip():
+                lines.pop()
+            for i, line in enumerate(lines):
                 # print(f"{i} {line}")
                 if i == next_info_row:
                     parsed_line = line.split()  # split line with whitespace
