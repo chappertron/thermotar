@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import os
 from io import StringIO
-from typing import Any, Union, List, Optional, Dict, overload, Literal
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union, overload
 
 
 from .utils import lmp_utils
@@ -75,6 +75,7 @@ class Thermo:
         *,
         cleanup: bool = True,
         properties: Optional[Dict[str, Any]] = None,
+        warnings: Optional[List[str]] = None,
     ):
         """
         Construct a Thermo instance directly from a Pandas DataFrame.
@@ -93,8 +94,11 @@ class Thermo:
             Dict of properties parsed from the log file.
             Used in create thermos or the get_props class method,
             or can be passed in manually in this constructor.
+        warnings :
+            List of warning lines collected while parsing the log file.
         """
         self.data: pd.DataFrame = thermo_df
+        self.warnings: List[str] = list(warnings) if warnings is not None else []
 
         # clean up the DataFrame column names.
 
@@ -189,7 +193,9 @@ class Thermo:
             default: True
         """
         # make load thermos as  IO objects
-        strings_ios = Thermo._parse_thermo(logfile, f=StringIO)
+        strings_ios, log_warnings = Thermo._parse_thermo(
+            logfile, f=StringIO, return_warnings=True
+        )
         # load io strings as dataframes and return as thermo object
 
         if get_properties:
@@ -199,11 +205,17 @@ class Thermo:
 
         if last:
             return Thermo(
-                pd.read_csv(strings_ios[-1], sep=r"\s+"), properties=properties
+                pd.read_csv(strings_ios[-1], sep=r"\s+"),
+                properties=properties,
+                warnings=log_warnings,
             )
         if not join:
             return [
-                Thermo(pd.read_csv(csv, sep=r"\s+"), properties=properties)
+                Thermo(
+                    pd.read_csv(csv, sep=r"\s+"),
+                    properties=properties,
+                    warnings=log_warnings,
+                )
                 for csv in strings_ios
             ]
 
@@ -212,7 +224,7 @@ class Thermo:
                 [pd.read_csv(csv, sep=r"\s+") for csv in strings_ios]
             ).reset_index()
 
-            return Thermo(joined_df, properties=properties)
+            return Thermo(joined_df, properties=properties, warnings=log_warnings)
 
     def heat_flux(
         self,
@@ -418,7 +430,12 @@ class Thermo:
         return df.describe()
 
     @classmethod
-    def _parse_thermo(cls, logfile: Union[str, os.PathLike], f=None) -> List[str]:
+    def _parse_thermo(
+        cls,
+        logfile: Union[str, os.PathLike],
+        f=None,
+        return_warnings: bool = False,
+    ) -> Union[List[Any], Tuple[List[Any], List[str]]]:
         """Parse thermo data into strings.
 
         This is primarily meant to e aan internal method.
@@ -434,14 +451,17 @@ class Thermo:
             Filename or path to read the logfile from.
         f:
             A function that is applied to all found thermos.
+        return_warnings:
+            If True, return a ``(thermos, log_warnings)`` tuple containing the
+            collected ``WARNING`` lines from the log file.
 
         """
         thermo_datas = []
+        log_warnings: List[str] = []
 
         with open(logfile, "r") as stream:
             current_thermo = ""
             thermo_start = False
-            warnings_found = False
 
             # Parse file to find thermo data, returns as list of strings
             for line in stream:
@@ -456,8 +476,8 @@ class Thermo:
                     thermo_datas.append(current_thermo)
                     thermo_start = False
                 elif line.startswith("WARNING"):
-                    # If the line is a warning, skip to the next line
-                    warnings_found = True
+                    # If the line is a warning, collect it and skip to the next line
+                    log_warnings.append(line.strip())
                     continue
                 elif thermo_start:
                     current_thermo += line
@@ -466,15 +486,23 @@ class Thermo:
             # if the thermo series is incomplete appends it anyway
             thermo_datas.append(current_thermo)
 
-        if warnings_found:
-            warnings.warn("Warnings found when reading File")
+        if log_warnings:
+            joined_warnings = "\n".join(log_warnings)
+            warnings.warn(
+                f"{len(log_warnings)} warning(s) found when reading {logfile}:\n"
+                f"{joined_warnings}"
+            )
 
         if f:
-            return [
+            result = [
                 f(i) for i in thermo_datas
             ]  # applies function to string, default is to do nothing
         else:
-            return thermo_datas
+            result = thermo_datas
+
+        if return_warnings:
+            return result, log_warnings
+        return result
 
     @staticmethod
     def _split_thermo(
