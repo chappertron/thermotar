@@ -1,23 +1,26 @@
 import aiofiles
 from .thermo import Thermo
 import warnings
-from typing import Union, List
+from typing import List, Tuple, Union
 from io import StringIO
 import pandas as pd
 
 
 async def async_parse_thermo(
     logfile,
-):
+    return_warnings: bool = False,
+) -> Union[List[str], Tuple[List[str], List[str]]]:
     """
     Asynchronously parses the given LAMMPS log file and outputs a list of strings
     that contain each thermo time series.
+
+    If ``return_warnings`` is True, returns ``(thermo_datas, log_warnings)``.
     """
     thermo_datas = []
+    log_warnings: List[str] = []
     async with aiofiles.open(logfile, "r") as stream:
         current_thermo = ""
         thermo_start = False
-        warnings_found = False
 
         # Parse file to find thermo data, returns as list of strings
         async for line in stream:
@@ -34,8 +37,8 @@ async def async_parse_thermo(
                 thermo_datas.append(current_thermo)
                 thermo_start = False
             elif line.startswith("WARNING"):
-                # If the line is a warning, skip to the next line
-                warnings_found = True
+                # If the line is a warning, collect it and skip to the next line
+                log_warnings.append(line.strip())
                 continue
             elif thermo_start:
                 current_thermo += line
@@ -44,14 +47,19 @@ async def async_parse_thermo(
             # if the thermo series is incomplete appends it anyway
             thermo_datas.append(current_thermo)
 
-        # TODO Gather warnings and emit them
-        if warnings_found:
-            warnings.warn("Warnings found when reading File")
+        if log_warnings:
+            joined_warnings = "\n".join(log_warnings)
+            warnings.warn(
+                f"{len(log_warnings)} warning(s) found when reading {logfile}:\n"
+                f"{joined_warnings}"
+            )
 
     # if len(thermo_datas) ==0:
     #     try:
     #         #load as file
 
+    if return_warnings:
+        return thermo_datas, log_warnings
     return thermo_datas
 
 
@@ -63,18 +71,26 @@ async def async_create_thermos(
     thermo objects.
     Uses aiofiles to read the file asynchronously.
     """
-    strings_ios = await async_parse_thermo(logfile)
+    strings_ios, log_warnings = await async_parse_thermo(
+        logfile, return_warnings=True
+    )
     if get_properties:
         raise NotImplementedError("Properties not implemented yet for async version")
     properties = None
 
     if last:
         return Thermo(
-            pd.read_csv(StringIO(strings_ios[-1]), sep=r"\s+"), properties=properties
+            pd.read_csv(StringIO(strings_ios[-1]), sep=r"\s+"),
+            properties=properties,
+            warnings=log_warnings,
         )
     if not join:
         return [
-            Thermo(pd.read_csv(StringIO(csv), sep=r"\s+"), properties=properties)
+            Thermo(
+                pd.read_csv(StringIO(csv), sep=r"\s+"),
+                properties=properties,
+                warnings=log_warnings,
+            )
             for csv in strings_ios
         ]
 
@@ -83,4 +99,4 @@ async def async_create_thermos(
             [pd.read_csv(StringIO(csv), sep=r"\s+") for csv in strings_ios]
         ).reset_index()
 
-        return Thermo(joined_df, properties=properties)
+        return Thermo(joined_df, properties=properties, warnings=log_warnings)
