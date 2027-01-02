@@ -545,11 +545,46 @@ class InterfaceFinder:
         axs=None,
         show_extrap=False,
         show_original=False,
-        extrap_options={"fit_range": 5, "n": 1},
+        extrap_options=None,
         colours=None,
         **kwargs,
     ):
+        """
+        Plot the masked profiles and interface values for the given properties.
+
+        Parameters
+        ----------
+        y_props : str or sequence of str
+            Property name or sequence of property names to plot.
+        axs : matplotlib.axes.Axes or sequence of matplotlib.axes.Axes, optional
+            Existing axes to plot onto. If ``None``, a new figure and axes are
+            created.
+        show_extrap : bool, default False
+            If ``True``, overlay the polynomial extrapolation curves.
+        show_original : bool, default False
+            If ``True``, also plot the unmasked original profiles.
+        extrap_options : dict, optional
+            Keyword arguments passed to :meth:`interface_values`. Defaults to
+            ``{"fit_range": 5, "n": 1}`` when ``None``.
+        colours : sequence, optional
+            Colours used for each DataFrame. Defaults to matplotlib base
+            colours.
+        **kwargs
+            Additional keyword arguments forwarded to :func:`make_plot`.
+        """
         import matplotlib.colors as mcolors
+
+        if isinstance(y_props, str):
+            y_props = [y_props]
+        else:
+            y_props = list(y_props)
+
+        n_props = len(y_props)
+        if n_props == 0:
+            raise ValueError("y_props must contain at least one property to plot.")
+
+        if extrap_options is None:
+            extrap_options = {"fit_range": 5, "n": 1}
 
         if colours is None:
             colours = [c for c in mcolors.BASE_COLORS.values()]
@@ -569,7 +604,24 @@ class InterfaceFinder:
             group_by_interface=True, y_props=y_props, **extrap_options
         )
 
-        fig, axs = plt.subplots(len(y_props), sharex=False)
+        if axs is None:
+            fig, axs = plt.subplots(n_props, sharex=False)
+            if n_props == 1:
+                axs = [axs]
+        elif isinstance(axs, plt.Axes):
+            if n_props != 1:
+                raise ValueError(
+                    f"Expected {n_props} axes for {n_props} properties, got 1."
+                )
+            axs = [axs]
+        else:
+            axs = list(axs)
+            if len(axs) != n_props:
+                raise ValueError(
+                    f"Expected {n_props} axes for {n_props} properties, got {len(axs)}."
+                )
+
+        fit_range = extrap_options.get("fit_range", 5)
 
         for ax, y_prop in zip(axs, y_props):
             for j, (df, og_df) in enumerate(zip(dfs, og_dfs)):
@@ -585,8 +637,8 @@ class InterfaceFinder:
                     ):
                         if x0 is not None:
                             xs = np.linspace(
-                                x0 - extrap_options["fit_range"],
-                                x0 + extrap_options["fit_range"],
+                                x0 - fit_range,
+                                x0 + fit_range,
                             )
                             plot_extrap(
                                 df, y_prop, xs, fits[j][k], ax, colour=colours[j]
